@@ -147,6 +147,19 @@
                 <p class="text-slate-600 text-sm mb-4 leading-relaxed">
                     <span class="font-semibold text-amber-600">หมายเหตุ:</span> ภาพที่แสดงอาจเป็นภาพประกอบเพื่อการศึกษาหรือการอ้างอิงเบื้องต้น ลักษณะทางพฤกษศาสตร์อาจแตกต่างกันไปในแต่ละสายพันธุ์ย่อย
                 </p>
+                <input type="file" id="img-file-input" accept="image/*" class="hidden">
+                <div class="flex flex-wrap items-center gap-2 mb-4">
+                    <button onclick="document.getElementById('img-file-input').click()"
+                        class="inline-flex items-center gap-1 rounded-lg bg-herb-600 hover:bg-herb-700 text-white px-3 py-1.5 text-xs font-semibold transition-colors">
+                        📷 เลือกรูปจากเครื่อง</button>
+                    <button onclick="linkHerbImage()"
+                        class="inline-flex items-center gap-1 rounded-lg border border-herb-500 text-herb-700 hover:bg-herb-50 px-3 py-1.5 text-xs font-semibold transition-colors">
+                        🔗 วางลิงก์รูป</button>
+                    <button onclick="resetHerbImage()"
+                        class="inline-flex items-center gap-1 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-100 px-3 py-1.5 text-xs font-semibold transition-colors">
+                        ↺ คืนรูปเดิม</button>
+                    <span id="img-custom-badge" class="hidden text-[10px] font-bold text-emerald-800 bg-emerald-100 border border-emerald-300 px-2 py-1 rounded-full">✔ รูปที่เพิ่มเอง</span>
+                </div>
                 <button onclick="closeModal()" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-800 font-medium py-3 rounded-xl transition-colors">
                     ปิดหน้าต่าง
                 </button>
@@ -1966,6 +1979,10 @@ const herbImgMap = {
         }
 
         function getImageUrl(herbName) {
+            const saved = safeGet('img4_' + encodeURIComponent(herbName));
+            if (saved) {
+                return saved;
+            }
             if (herbImgMap[herbName]) {
                 return herbImgMap[herbName];
             }
@@ -2107,12 +2124,62 @@ const herbImgMap = {
         const modal = document.getElementById('herb-modal');
         const modalBackdrop = document.getElementById('modal-backdrop');
         const modalContent = document.getElementById('modal-content');
+        // ===== รูปที่ผู้ใช้เพิ่มเอง (ไฟล์ / ลิงก์ URL) — เซฟใน localStorage =====
+        let curImgKey = null;
+        let curImgName = '';
+        function safeGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+        function safeSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { alert('บันทึกรูปไม่สำเร็จ (พื้นที่เต็ม/เบราว์เซอร์จำกัด) — ลองใช้ลิงก์ URL แทน'); return false; } }
+        function safeRemove(k) { try { localStorage.removeItem(k); } catch (e) {} }
+        function applyHerbImage(src) {
+            modalImage.src = src;
+            document.getElementById('img-custom-badge').classList.remove('hidden');
+        }
+        function linkHerbImage() {
+            if (!curImgKey) return;
+            const u = (prompt('วางลิงก์รูปภาพ (http/https) ของ "' + curImgName + '":') || '').trim();
+            if (!u) return;
+            if (!/^https?:\/\//i.test(u) && !/^data:image\//i.test(u)) { alert('ลิงก์ไม่ถูกต้อง — ต้องขึ้นต้นด้วย http:// หรือ https://'); return; }
+            if (safeSet(curImgKey, u)) applyHerbImage(u);
+        }
+        function resetHerbImage() {
+            if (!curImgKey) return;
+            safeRemove(curImgKey);
+            modalImage.src = getImageUrl(curImgName);
+            document.getElementById('img-custom-badge').classList.add('hidden');
+        }
+        function initImageUpload() {
+            const inp = document.getElementById('img-file-input');
+            if (!inp) return;
+            inp.addEventListener('change', () => {
+                const f = inp.files && inp.files[0];
+                inp.value = '';
+                if (!f || !curImgKey) return;
+                const img = new Image();
+                img.onload = () => {
+                    const maxW = 900;
+                    const scale = Math.min(1, maxW / img.naturalWidth);
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Math.round(img.naturalWidth * scale);
+                    canvas.height = Math.round(img.naturalHeight * scale);
+                    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+                    const data = canvas.toDataURL('image/jpeg', 0.82);
+                    if (safeSet(curImgKey, data)) applyHerbImage(data);
+                };
+                img.onerror = () => alert('เปิดไฟล์รูปไม่สำเร็จ');
+                img.src = URL.createObjectURL(f);
+            });
+        }
+        initImageUpload();
+
         const modalImage = document.getElementById('modal-image');
         const modalTitle = document.getElementById('modal-title');
 
         function openModal(herbName) {
             // Set Content
             modalTitle.textContent = herbName;
+            curImgKey = 'img4_' + encodeURIComponent(herbName);
+            curImgName = herbName;
+            document.getElementById('img-custom-badge').classList.toggle('hidden', !safeGet(curImgKey));
             modalImage.src = getImageUrl(herbName);
             
             // Show modal (remove hidden)
